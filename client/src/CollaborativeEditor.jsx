@@ -24,10 +24,7 @@ export default function CollaborativeEditor({ docId, jwtToken }) {
       socket.emit("join-doc", docId);
     });
 
-    // Listen to initial operation history
     socket.on("init", (history) => {
-      // Optionally, rebuild content from history ops
-      // Here assuming history is an array of ops that can be applied sequentially
       let doc = "";
       history.forEach((op) => {
         if (op.type === "insert") doc = doc.slice(0, op.pos) + op.char + doc.slice(op.pos);
@@ -36,7 +33,6 @@ export default function CollaborativeEditor({ docId, jwtToken }) {
       setContent(doc);
     });
 
-    // Listen for remote operations broadcast by backend
     socket.on("remoteOperation", (op) => {
       if (!op) return;
       setContent((prev) => {
@@ -50,12 +46,10 @@ export default function CollaborativeEditor({ docId, jwtToken }) {
       });
     });
 
-    // Listen for cursor position updates
     socket.on("cursor-position", ({ userId, position }) => {
       setCursors((prev) => ({ ...prev, [userId]: position }));
     });
 
-    // Fetch initial document content securely (optional if you rely on init ops)
     fetch(`${SOCKET_SERVER_URL}/document/${docId}`, {
       headers: { Authorization: `Bearer ${jwtToken}` },
     })
@@ -74,7 +68,6 @@ export default function CollaborativeEditor({ docId, jwtToken }) {
     let op = null;
 
     if (newValue.length === oldValue.length + 1) {
-      // Detect inserted character
       for (let i = 0; i < newValue.length; i++) {
         if (newValue[i] !== oldValue[i]) {
           op = { type: "insert", pos: i, char: newValue[i] };
@@ -83,7 +76,6 @@ export default function CollaborativeEditor({ docId, jwtToken }) {
       }
       if (!op) op = { type: "insert", pos: newValue.length - 1, char: newValue[newValue.length - 1] };
     } else if (newValue.length === oldValue.length - 1) {
-      // Detect deleted character
       for (let i = 0; i < oldValue.length; i++) {
         if (oldValue[i] !== newValue[i]) {
           op = { type: "delete", pos: i };
@@ -92,7 +84,6 @@ export default function CollaborativeEditor({ docId, jwtToken }) {
       }
       if (!op) op = { type: "delete", pos: oldValue.length - 1 };
     } else {
-      // Complex edits fallback: just update locally
       setContent(newValue);
       return;
     }
@@ -106,12 +97,37 @@ export default function CollaborativeEditor({ docId, jwtToken }) {
     socketRef.current.emit("cursor-position", { position: e.target.selectionStart });
   };
 
+  const handlePaste = (e) => {
+    e.preventDefault();
+    const pastedText = e.clipboardData.getData("text");
+    const textarea = e.target;
+    const start = textarea.selectionStart;
+    const end = textarea.selectionEnd;
+
+    const newContent = content.slice(0, start) + pastedText + content.slice(end);
+
+    setContent(newContent);
+
+    for (let i = 0; i < pastedText.length; i++) {
+      const op = {
+        type: "insert",
+        pos: start + i,
+        char: pastedText[i],
+      };
+      socketRef.current.emit("operation", op);
+    }
+
+    const newCursorPos = start + pastedText.length;
+    socketRef.current.emit("cursor-position", { position: newCursorPos });
+  };
+
   return (
     <div style={{ position: "relative", fontFamily: "monospace" }}>
       <textarea
         value={content}
         onChange={handleChange}
         onSelect={handleCursorChange}
+        onPaste={handlePaste}
         rows={15}
         cols={80}
         style={{ fontSize: 16, padding: 10, whiteSpace: "pre-wrap" }}
